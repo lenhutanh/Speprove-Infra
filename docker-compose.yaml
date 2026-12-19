@@ -1,0 +1,150 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+      NGINX_ENVSUBST_FILTER: "^API_DOMAIN$"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      be:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m,noexec,nosuid,nodev
+      - /var/run:size=8m,noexec,nosuid,nodev
+      - /etc/nginx/conf.d:size=4m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: "0.5"
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ >/dev/null 2>&1 || [ $$? -eq 8 ]"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - edge_public
+
+  be:
+    image: ghcr.io/${GHCR_OWNER:?GHCR_OWNER is required}/speprove-be:${BE_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env.be
+    environment:
+      NODE_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: 5000
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ANALYZER_URL: http://analyzer:8000
+    depends_on:
+      redis:
+        condition: service_healthy
+      analyzer:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: "1.5"
+    pids_limit: 256
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+    networks:
+      - edge_public
+      - be_egress
+      - analyzer_internal
+
+  analyzer:
+    image: ghcr.io/${GHCR_OWNER:?GHCR_OWNER is required}/speprove-analyzer:${ANALYZER_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env.analyzer
+    environment:
+      APP_ENV: ${ANALYZER_APP_ENV:-production}
+      HOST: 0.0.0.0
+      PORT: 8000
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    mem_limit: 1g
+    cpus: "1.5"
+    pids_limit: 128
+    stop_grace_period: 30s
+    logging: *default-logging
+    networks:
+      - analyzer_internal
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes:
+      - redis_data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: "0.5"
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - be_egress
+
+volumes:
+  redis_data:
+
+networks:
+  edge_public:
+    driver: bridge
+  be_egress:
+    driver: bridge
+  analyzer_internal:
+    driver: bridge
+    internal: true

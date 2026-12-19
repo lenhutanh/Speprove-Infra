@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate docker-compose configuration
+        run: |
+          cp .env.example .env
+          cp .env.be.example .env.be
+          cp .env.analyzer.example .env.analyzer
+          docker compose config --quiet
+
+      - name: Validate nginx config template
+        run: |
+          mkdir -p /tmp/nginx-test/certs
+          openssl req -x509 -nodes -newkey rsa:2048 \
+            -keyout /tmp/nginx-test/certs/origin.key \
+            -out /tmp/nginx-test/certs/origin.pem \
+            -days 1 -subj "/CN=api.example.com"
+          API_DOMAIN=api.example.com envsubst '$API_DOMAIN' < nginx/default.conf.template > /tmp/nginx-test/default.conf
+          sed -i 's/server be:5000;/server 127.0.0.1:5000;/' /tmp/nginx-test/default.conf
+          docker run --rm \
+            -v "/tmp/nginx-test/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "/tmp/nginx-test/certs:/etc/nginx/certs:ro" \
+            nginx:1.27-alpine nginx -t
+
+      - name: Check deploy scripts syntax
+        run: |
+          bash -n scripts/deploy.sh
+          bash -n scripts/setup-vps.sh
+
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
