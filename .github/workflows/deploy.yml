@@ -37,25 +37,35 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
             if [ "${{ github.event.action }}" = "deploy-be" ]; then
-              echo "service=be" >> "$GITHUB_OUTPUT"
+              SERVICE="be"
             else
-              echo "service=analyzer" >> "$GITHUB_OUTPUT"
+              SERVICE="analyzer"
             fi
-            echo "tag=${{ github.event.client_payload.image_tag }}" >> "$GITHUB_OUTPUT"
+            TAG="${{ github.event.client_payload.image_tag }}"
           else
-            echo "service=${{ inputs.service }}" >> "$GITHUB_OUTPUT"
-            echo "tag=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+            SERVICE="${{ inputs.service }}"
+            TAG="${{ inputs.image_tag }}"
           fi
+          if [ -n "${TAG}" ] && ! printf '%s' "${TAG}" | grep -Eq '^[a-zA-Z0-9._-]+$'; then
+            echo "Invalid image tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "service=${SERVICE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Deploy over SSH
         uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
+        env:
+          TARGET_SERVICE: ${{ steps.target.outputs.service }}
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          envs: TARGET_SERVICE,TARGET_TAG
           script: |
             set -euo pipefail
             cd /opt/speprove
             git pull --ff-only origin main
-            bash scripts/deploy.sh "${{ steps.target.outputs.service }}" "${{ steps.target.outputs.tag }}"
+            bash scripts/deploy.sh "${TARGET_SERVICE}" "${TARGET_TAG}"

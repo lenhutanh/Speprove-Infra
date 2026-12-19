@@ -18,12 +18,15 @@ Internet -> Cloudflare (DNS/SSL/WAF) -> VPS [ Nginx :443 (Origin Cert 15y) ]
                                      [ redis:6379 ] [ speprove-analyzer:8000 ] (no Internet, no ports)
 ```
 
-## First-Time VPS Setup (Ubuntu 24.04)
+## First-Time VPS / EC2 Setup (Ubuntu 24.04)
 
-1. Bootstrap Docker and UFW:
+Works identically on a standard VPS or an AWS EC2 Ubuntu instance. On AWS EC2, also open inbound ports `22`, `80`, and `443` in the instance Security Group. Cloudflare Proxy (orange cloud) must stay enabled for `API_DOMAIN` when using a Cloudflare Origin Certificate.
+
+1. Bootstrap Docker, UFW, and `/opt/speprove` ownership for your deploy user (defaults to `$SUDO_USER`, e.g. `ubuntu` on EC2):
    ```bash
    sudo bash scripts/setup-vps.sh
    ```
+   Log out and back in so the `docker` group membership takes effect.
 2. Clone this private repo into `/opt/speprove`.
 3. Create secret env files and Cloudflare Origin Certificate on the VPS (never commit):
    ```bash
@@ -33,8 +36,10 @@ Internet -> Cloudflare (DNS/SSL/WAF) -> VPS [ Nginx :443 (Origin Cert 15y) ]
    cp .env.analyzer.example .env.analyzer
    mkdir -p certs
    # Save Cloudflare Origin Certificate (15y) into certs/origin.pem and certs/origin.key
-   chmod 600 .env .env.be .env.analyzer certs/origin.key
+   chmod 600 .env .env.be .env.analyzer
+   sudo chown root:root certs/origin.key && sudo chmod 600 certs/origin.key
    ```
+   `certs/origin.key` must be owned by `root:root` because the Nginx container runs with `cap_drop: [ALL]` (no `DAC_OVERRIDE`).
 4. Generate an EC P-256 keypair for `BE -> Analyzer` auth:
    ```bash
    openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out /tmp/analyzer-private.pem

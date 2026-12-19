@@ -4,6 +4,11 @@ set -euo pipefail
 SERVICE="${1:-all}"
 TAG="${2:-}"
 
+if [[ -n "${TAG}" && ! "${TAG}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+  echo "Invalid image tag: ${TAG}" >&2
+  exit 1
+fi
+
 if [[ ! -f .env ]]; then
   echo "Missing .env in $(pwd)" >&2
   exit 1
@@ -28,22 +33,34 @@ wait_healthy() {
   local svc="$1"
   local attempts=20
   for ((i = 1; i <= attempts; i++)); do
-    local status
-    status="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(docker compose ps -q "${svc}")" 2>/dev/null || echo "missing")"
-    if [[ "${status}" == "healthy" || "${status}" == "running" ]]; then
-      if [[ "${svc}" == "analyzer" ]]; then
-        if docker compose exec -T analyzer python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)" >/dev/null 2>&1; then
-          echo "[deploy] ${svc} is ready"
+    local cid status
+    cid="$(docker compose ps -q "${svc}" 2>/dev/null || true)"
+    if [[ -n "${cid}" ]]; then
+      status="$(docker inspect --format='{{.State.Status}}' "${cid}" 2>/dev/null || echo "missing")"
+      if [[ "${status}" == "exited" || "${status}" == "dead" || "${status}" == "removing" ]]; then
+        echo "[deploy] ${svc} container stopped unexpectedly (status=${status})" >&2
+        return 1
+      fi
+      if [[ "${status}" == "running" ]]; then
+        if [[ "${svc}" == "analyzer" ]]; then
+          if docker compose exec -T analyzer python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)" >/dev/null 2>&1; then
+            echo "[deploy] ${svc} is ready"
+            return 0
+          fi
+        elif [[ "${svc}" == "be" ]]; then
+          if docker compose exec -T be node -e "fetch('http://127.0.0.1:5000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+            echo "[deploy] ${svc} is ready"
+            return 0
+          fi
+        elif [[ "${svc}" == "nginx" ]]; then
+          if docker compose exec -T nginx wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1; then
+            echo "[deploy] ${svc} is ready"
+            return 0
+          fi
+        else
+          echo "[deploy] ${svc} is ${status}"
           return 0
         fi
-      elif [[ "${svc}" == "be" ]]; then
-        if docker compose exec -T be node -e "fetch('http://127.0.0.1:5000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
-          echo "[deploy] ${svc} is ready"
-          return 0
-        fi
-      else
-        echo "[deploy] ${svc} is ${status}"
-        return 0
       fi
     fi
     sleep 3

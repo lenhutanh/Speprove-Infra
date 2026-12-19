@@ -6,11 +6,11 @@ Implements [requirements.md](./requirements.md) (AC1 to AC7).
 
 - **FE (`speprove-fe`):** Deployed independently on Vercel / Cloudflare Pages.
 - **Persistent state:** MongoDB Atlas (replica set + backups) and Cloudflare R2 (object storage).
-- **VPS (Ubuntu 24.04, 4 vCPU / 8 GB RAM, Singapore):** Runs 4 containers via Docker Compose:
-  - `nginx` (`edge_public`, ports `80`/`443`, Cloudflare Origin Cert, WebSocket/Socket.io, rate limit)
+- **VPS / EC2 (Ubuntu 24.04, 4 vCPU / 8 GB RAM, Singapore):** Runs 4 containers via Docker Compose:
+  - `nginx` (`edge_public`, ports `80`/`443`, loopback `127.0.0.1:8080/health` probe, Cloudflare Origin Cert, Cloudflare real-IP restoration via `CF-Connecting-IP`, WebSocket/Socket.io, rate limit)
   - `be` (`edge_public`, `be_egress`, `analyzer_internal`)
   - `analyzer` (`analyzer_internal` only, `internal: true`, no Internet, no ports)
-  - `redis` (`be_egress` only, AOF + `noeviction`, password-protected, no ports)
+  - `redis` (`be_egress` only, AOF + `noeviction`, password-protected via shared `REDIS_PASSWORD` in `.env`, no ports)
 
 ## 2. Deployment Flow
 
@@ -35,6 +35,8 @@ sequenceDiagram
 
 - Source code is never deployed or built on the VPS; only immutable images from GHCR run.
 - SSH credentials live exclusively in the private `speprove-infra` repository (`production` GitHub Environment).
-- Runtime secrets stay on the VPS in `.env`, `.env.be`, and `.env.analyzer` (`chmod 600`, gitignored).
-- UFW allows only `OpenSSH`, `80/tcp`, `443/tcp`, `443/udp`.
+- Runtime secrets stay on the VPS in `.env`, `.env.be`, and `.env.analyzer` (`chmod 600`, gitignored). `certs/origin.key` is owned by `root:root` (`chmod 600`) so Nginx can read it with `cap_drop: [ALL]`.
+- Nginx restores real client IPs exclusively from Cloudflare CIDR ranges (`set_real_ip_from` + `real_ip_header CF-Connecting-IP`) and forwards `X-Forwarded-For: $remote_addr` so `TRUST_PROXY=1` in `be` sees the unspoofed client IP.
+- `scripts/deploy.sh` and `.github/workflows/deploy.yml` validate image tags against `^[a-zA-Z0-9._-]+$` and pass parameters via SSH environment variables.
+- UFW allows only `OpenSSH`, `80/tcp`, `443/tcp`, `443/udp` (mirroring AWS EC2 Security Group rules when hosted on EC2).
 - Docker `json-file` log rotation (`max-size: 10m`, `max-file: 5`) prevents disk exhaustion.

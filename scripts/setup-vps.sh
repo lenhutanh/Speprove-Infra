@@ -28,12 +28,21 @@ ufw allow 443/tcp
 ufw allow 443/udp
 ufw --force enable
 
+DEPLOY_USER="${1:-${SUDO_USER:-}}"
+
 mkdir -p /opt/speprove
+if [[ -n "${DEPLOY_USER}" && "${DEPLOY_USER}" != "root" ]] && id "${DEPLOY_USER}" >/dev/null 2>&1; then
+  usermod -aG docker "${DEPLOY_USER}"
+  chown "${DEPLOY_USER}:${DEPLOY_USER}" /opt/speprove
+fi
 chmod 750 /opt/speprove
 
 echo "VPS bootstrap complete."
 echo "Next steps:"
-echo "  1. Clone speprove-infra into /opt/speprove"
-echo "  2. Create .env, .env.be, .env.analyzer from *.example and run: chmod 600 .env .env.be .env.analyzer"
-echo "  3. Log in to GHCR: echo <GHCR_PAT> | docker login ghcr.io -u <GITHUB_USER> --password-stdin"
-echo "  4. Run: bash scripts/deploy.sh all"
+echo "  1. Re-login as ${DEPLOY_USER:-your deploy user} so the docker group takes effect"
+echo "  2. Clone speprove-infra into /opt/speprove"
+echo "  3. Create .env, .env.be, .env.analyzer from *.example and run: chmod 600 .env .env.be .env.analyzer"
+echo "  4. Save Cloudflare Origin Cert into certs/origin.pem and certs/origin.key, then run:"
+echo "     sudo chown root:root certs/origin.key && sudo chmod 600 certs/origin.key"
+echo "  5. Log in to GHCR: echo <GHCR_PAT> | docker login ghcr.io -u <GITHUB_USER> --password-stdin"
+echo "  6. Run: bash scripts/deploy.sh all"
