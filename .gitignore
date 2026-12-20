@@ -5,4 +5,5 @@
 *.pem
 *.key
 certs/
+models/
 .DS_Store

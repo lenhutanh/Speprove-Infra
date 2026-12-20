@@ -95,14 +95,27 @@ deploy_single() {
   fi
 }
 
+sync_models() {
+  mkdir -p ./models
+  if [[ -f scripts/sync-model.py ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source .env
+    set +a
+    python3 scripts/sync-model.py
+  fi
+}
+
 case "${SERVICE}" in
   be)
     deploy_single "be" "BE_IMAGE_TAG" "${TAG}"
     ;;
   analyzer)
+    sync_models
     deploy_single "analyzer" "ANALYZER_IMAGE_TAG" "${TAG}"
     ;;
   all)
+    sync_models
     docker compose pull
     docker compose up -d --remove-orphans
     wait_healthy "analyzer"
