@@ -34,19 +34,25 @@ jobs:
     steps:
       - name: Resolve target service and tag
         id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          DISPATCH_TAG: ${{ github.event.client_payload.image_tag }}
+          INPUT_SERVICE: ${{ inputs.service }}
+          INPUT_TAG: ${{ inputs.image_tag }}
         run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            if [ "${{ github.event.action }}" = "deploy-be" ]; then
+          if [ "${EVENT_NAME}" = "repository_dispatch" ]; then
+            if [ "${EVENT_ACTION}" = "deploy-be" ]; then
               SERVICE="be"
             else
               SERVICE="analyzer"
             fi
-            TAG="${{ github.event.client_payload.image_tag }}"
+            TAG="${DISPATCH_TAG}"
           else
-            SERVICE="${{ inputs.service }}"
-            TAG="${{ inputs.image_tag }}"
+            SERVICE="${INPUT_SERVICE}"
+            TAG="${INPUT_TAG}"
           fi
-          if [ -n "${TAG}" ] && ! printf '%s' "${TAG}" | grep -Eq '^[a-zA-Z0-9._-]+$'; then
+          if [[ -n "${TAG}" && ! "${TAG}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
             echo "Invalid image tag: ${TAG}" >&2
             exit 1
           fi

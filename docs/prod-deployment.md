@@ -166,7 +166,8 @@ openssl rand -hex 32
   * `PRONUNCIATION_PROVIDER=gop` *(or `azure`)*
   * `ACCESS_TOKEN_SECRET_SIGNATURE`, `REFRESH_TOKEN_SECRET_SIGNATURE` *(two 32-byte hex strings)*
   * `GROQ_API_KEY`, `AZURE_SPEECH_KEY`, `BREVO_API_KEY`, `PAYOS_*`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-  * `GOOGLE_REDIRECT_URI=https://api.speprove.app/api/v1/auth/google/callback`
+  * `GOOGLE_REDIRECT_URI=https://speprove.app/api/v1/auth/google/callback` *(goes through the web app's `/api` proxy, so the login cookies land on `speprove.app`)*
+  * `ACCESS_TOKEN_COOKIE_LIFE=7d` *(same as `REFRESH_TOKEN_LIFE`; the web app sends visitors without this cookie to the login page)*
   * `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL=https://cdn.speprove.app`
   * `ANALYZER_JWT_PRIVATE_KEY="..."` *(paste single-line `\n` `priv.pem`)*
   * *(Do not duplicate `REDIS_PASSWORD` in `.env.be`; `docker-compose.yaml` injects it from `.env`)*
@@ -224,14 +225,15 @@ docker compose exec be node dist/scripts/seed.js
 * **Environment Variables:**
   ```env
   NEXT_PUBLIC_URL=https://speprove.app
-  NEXT_PUBLIC_API_ENDPOINT_URL=https://api.speprove.app
+  NEXT_PUBLIC_API_ENDPOINT_URL=https://speprove.app
   NEXT_PUBLIC_BACKEND_API_URL=https://api.speprove.app
   ```
+* `NEXT_PUBLIC_API_ENDPOINT_URL` is the web app's own address: its `/api` proxy forwards calls to `NEXT_PUBLIC_BACKEND_API_URL`, so the login cookies are readable by the pages. The backend then sees Vercel's IP, so per-IP limits are shared between visitors.
 * Trigger a **Redeploy**.
 
 ### 8.2. Google Cloud Console (OAuth 2.0 Client ID)
 * **Authorized JavaScript origins:** `https://speprove.app`, `https://api.speprove.app`
-* **Authorized redirect URIs:** `https://api.speprove.app/api/v1/auth/google/callback`
+* **Authorized redirect URIs:** `https://speprove.app/api/v1/auth/google/callback`
 * Ensure the OAuth consent screen is set to **Published** (Production).
 
 ### 8.3. GitHub Actions CI/CD
