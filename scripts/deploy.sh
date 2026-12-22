@@ -81,7 +81,7 @@ deploy_single() {
 
   echo "[deploy] Pulling ${svc} (${env_key}=${new_tag:-current})..."
   docker compose pull "${svc}"
-  docker compose up -d --no-deps "${svc}"
+  docker compose up -d --no-deps --force-recreate "${svc}"
 
   if ! wait_healthy "${svc}"; then
     echo "[deploy] ${svc} failed readiness check!" >&2
@@ -102,6 +102,10 @@ sync_models() {
     # shellcheck disable=SC1091
     source .env
     set +a
+    if grep -qs '^PRONUNCIATION_MODEL_PATH=.' .env.analyzer && [[ -z "${PRONUNCIATION_MODEL_KEY:-}" || -z "${PRONUNCIATION_MODEL_SHA256:-}" ]]; then
+      echo "[deploy] Missing PRONUNCIATION_MODEL_KEY or PRONUNCIATION_MODEL_SHA256 in .env" >&2
+      exit 1
+    fi
     python3 scripts/sync-model.py
   fi
 }
